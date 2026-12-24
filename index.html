@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="fr"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Cahier de Moussa</title>
+<meta name="claude:search" content="Carnet de notes en français qui ressemble à un cahier d’écolier, avec pages lignées et marge rouge. On écrit des textes, on les retrouve, on les modifie ou on les efface.">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#1f6b4f">
+<link rel="icon" href="icon-192.png">
+<style>
+:root{--paper:#fdfdf8;--ink:#1c2a63;--rule:#b9cdec;--margin:#d9534f;--cover:#1f6b4f;--on:#fff;color-scheme:light}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){--paper:#171b26;--ink:#e6eaff;--rule:#33405e;--margin:#e0716d;--cover:#7fd1ae;--on:#10231b;color-scheme:dark}}
+:root[data-theme="dark"]{--paper:#171b26;--ink:#e6eaff;--rule:#33405e;--margin:#e0716d;--cover:#7fd1ae;--on:#10231b;color-scheme:dark}
+:root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+*{box-sizing:inherit}
+body{margin:0;background:var(--paper);color:var(--ink);font:17px/32px Kalam,cursive}
+main{max-width:40rem;margin:auto;padding:0 .75rem 3rem 3.25rem;min-height:100vh;position:relative}
+main::before{content:"";position:absolute;top:0;bottom:0;left:2.5rem;width:2px;background:var(--margin)}
+h1{margin:0;padding:1rem 0 0;font-size:1.7rem;line-height:48px;border-bottom:3px double var(--margin)}
+button{font:700 1rem Kalam,cursive;border:2px solid var(--cover);background:var(--paper);color:var(--cover);border-radius:6px;padding:.4rem .8rem;cursor:pointer}
+.main{background:var(--cover);color:var(--on)}
+button:disabled{opacity:.5}
+.row{display:flex;flex-wrap:wrap;gap:.5rem;margin:.75rem 0}
+ul{list-style:none;margin:0;padding:0}
+li button{display:block;width:100%;text-align:left;border:0;border-bottom:1px solid var(--rule);border-radius:0;color:var(--ink);padding:0;line-height:32px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+input,textarea{width:100%;border:0;background:transparent;color:var(--ink);font:inherit;padding:0;display:block}
+input{font-weight:700;font-size:1.25rem;border-bottom:2px solid var(--rule)}
+textarea{min-height:512px;resize:vertical;line-height:32px;background:repeating-linear-gradient(transparent 0 31px,var(--rule) 31px 32px);background-attachment:local}
+#status{margin:.25rem 0;min-height:32px}
+[hidden]{display:none!important}
+</style></head><body><main>
+<h1>Cahier de Moussa</h1>
+<p id="status" role="status">Ouverture du cahier…</p>
+<section id="home">
+<div class="row"><button class="main" id="new" disabled>Nouvelle page</button><button id="copy">Sauvegarder une copie</button></div>
+<ul id="list"></ul>
+</section>
+<section id="editor" hidden>
+<div class="row"><button id="back">Retour</button><button class="main" id="save">Enregistrer</button><button id="del">Effacer la page</button></div>
+<input id="title" maxlength="80" placeholder="Titre" aria-label="Titre">
+<textarea id="text" maxlength="20000" placeholder="Écrivez ici…" aria-label="Texte"></textarea>
+</section>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+let pages={},col=null,temp=false,key=null,dirty=false,timer,queue=Promise.resolve(),armed=false;
+const say=t=>$('status').textContent=t;
+
+function list(){
+  $('list').textContent='';
+  const all=Object.entries(pages).sort((a,b)=>b[1].at-a[1].at);
+  if(!all.length){const li=document.createElement('li');li.textContent='Votre cahier est vide. Touchez « Nouvelle page ».';$('list').append(li)}
+  all.forEach(([k,p])=>{
+    const li=document.createElement('li'),b=document.createElement('button');
+    b.textContent=new Date(p.at).toLocaleDateString('fr-FR')+'  '+(p.title||p.text.slice(0,40));
+    b.onclick=()=>open(k);
+    li.append(b);$('list').append(li);
+  });
+}
+function open(k){
+  key=k;dirty=false;armed=false;$('del').textContent='Effacer la page';
+  $('title').value=pages[k]?pages[k].title:'';
+  $('text').value=pages[k]?pages[k].text:'';
+  $('home').hidden=true;$('editor').hidden=false;say('');
+}
+function home(){$('editor').hidden=true;$('home').hidden=false;key=null;list()}
+function save(){
+  clearTimeout(timer);
+  if(!key||!dirty)return queue.then(()=>true);
+  const k=key,p={title:$('title').value,text:$('text').value,at:Date.now()};
+  if(!pages[k]&&!p.title.trim()&&!p.text.trim())return Promise.resolve(true);
+  dirty=false;
+  const done=queue.then(async()=>{
+    try{
+      if(col)await col.doc(k).set(p);
+      pages[k]=p;
+      say(temp?'Sauvegarde indisponible : ce texte disparaîtra à la fermeture.':'Enregistré');
+      return true;
+    }catch(e){dirty=true;say('Non enregistré. Vérifiez la connexion, puis touchez « Enregistrer ».');return false}
+  });
+  queue=done;
+  return done;
+}
+['title','text'].forEach(i=>$(i).oninput=()=>{dirty=true;say('');clearTimeout(timer);timer=setTimeout(save,1500)});
+$('new').onclick=()=>{open('p'+Date.now());$('title').focus()};
+$('save').onclick=()=>{dirty=true;save()};
+$('back').onclick=async()=>{if(await save())home()};
+$('del').onclick=async()=>{
+  if(!armed){armed=true;$('del').textContent='Confirmer l’effacement';return}
+  clearTimeout(timer);dirty=false;await queue;
+  try{if(col)await col.doc(key).delete();delete pages[key];say('Page effacée');home()}
+  catch(e){say('La page n’a pas été effacée. Réessayez.')}
+};
+const K='cahier-de-moussa';
+const read=()=>JSON.parse(localStorage.getItem(K)||'{}');
+const write=d=>localStorage.setItem(K,JSON.stringify(d));
+function ready(msg){$('new').disabled=false;say(msg);list()}
+$('copy').onclick=()=>{
+  const t=Object.values(pages).sort((a,b)=>a.at-b.at).map(p=>new Date(p.at).toLocaleDateString('fr-FR')+'\n'+p.title+'\n'+p.text).join('\n\n---\n\n');
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([t],{type:'text/plain'}));a.download='cahier-de-moussa.txt';a.click();
+};
+try{
+  pages=read();
+  col={doc:k=>({set:async p=>{const d=read();d[k]=p;write(d)},delete:async()=>{const d=read();delete d[k];write(d)}})};
+  ready('');
+  if(navigator.storage&&navigator.storage.persist)navigator.storage.persist();
+}catch(e){say('Impossible d’ouvrir vos pages sur ce téléphone.')}
+addEventListener('pagehide',save);
+document.addEventListener('visibilitychange',()=>{if(document.hidden)save()});
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
+</script>
+</body></html>
